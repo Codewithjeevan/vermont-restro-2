@@ -1872,6 +1872,58 @@ function salePaymentDetails($id,$outlet_id) {
     $results = $query_result->result();
     return $results;
 }
+function inventoryConversionRate($ingredient) {
+    $rate = (float) $ingredient->conversion_rate;
+    return $rate > 0 ? $rate : 1.0;
+}
+
+/** Stock movements are recorded in either purchase or consumption units. */
+function inventoryStockInConsumptionUnits($ingredient) {
+    $rate = (float) $ingredient->conversion_rate;
+    $stock = 0.0;
+    foreach (array('total_purchase', 'total_transfer_plus', 'total_transfer_plus_2', 'total_production') as $field) {
+        $stock += (float) ($ingredient->$field ?? 0) * $rate;
+    }
+    foreach (array('total_transfer_minus', 'total_transfer_minus_2') as $field) {
+        $stock -= (float) ($ingredient->$field ?? 0) * $rate;
+    }
+    $stock += (float) ($ingredient->total_consumption_plus ?? 0);
+    foreach (array('total_consumption', 'total_modifiers_consumption', 'total_waste', 'total_consumption_minus') as $field) {
+        $stock -= (float) ($ingredient->$field ?? 0);
+    }
+    return $stock;
+}
+
+/** Quantities have their own precision; currency settings must not round grams or pieces. */
+function formatStockQuantity($quantity, $precision = 4) {
+    $formatted = rtrim(rtrim(number_format((float) $quantity, $precision, '.', ''), '0'), '.');
+    return $formatted === '-0' || $formatted === '' ? '0' : $formatted;
+}
+
+/** Clarify legacy unit labels for display only, without changing the stored units. */
+function inventoryUnitLabel($name) {
+    $name = trim((string) $name);
+    if (preg_match('/^1\s*[*x×]\s*(\d+(?:\.\d+)?)\s+(.+)$/ui', $name, $pack)) {
+        return lang('inventory_pack') . ' (' . formatStockQuantity($pack[1]) . ' ' . $pack[2] . ')';
+    }
+    return preg_replace('/^1(?:\.0+)?\s+(?=\p{L})/u', '', $name);
+}
+
+function inventoryStockSummary($ingredient) {
+    $consumption = inventoryStockInConsumptionUnits($ingredient);
+    $purchase = $consumption / inventoryConversionRate($ingredient);
+    $alert = (float) $ingredient->alert_quantity;
+    return array(
+        'consumption_quantity' => $consumption,
+        'purchase_quantity' => $purchase,
+        'alert_quantity' => $alert,
+        // Low Qty is stored in purchase units. Ignore only floating point arithmetic noise.
+        'is_low' => round($purchase, 8) <= $alert,
+        'consumption_unit' => inventoryUnitLabel($ingredient->unit_name),
+        'purchase_unit' => inventoryUnitLabel($ingredient->unit_name2),
+    );
+}
+
 /**
  * get Alert Count
  * @access public
@@ -1898,9 +1950,8 @@ function getAlertCount() {
 FROM tbl_ingredients i  LEFT JOIN (select * from tbl_ingredients where del_status='Live') ingr_tbl ON ingr_tbl.id = i.id LEFT JOIN (select * from tbl_ingredient_categories where del_status='Live') ingr_cat_tbl ON ingr_cat_tbl.id = ingr_tbl.category_id LEFT JOIN (select * from tbl_units where del_status='Live') ingr_unit_tbl ON ingr_unit_tbl.id = ingr_tbl.unit_id  LEFT JOIN (select * from tbl_units where del_status='Live') ingr_unit_tbl2 ON ingr_unit_tbl2.id = ingr_tbl.purchase_unit_id WHERE  i.company_id= '$company_id' AND i.del_status='Live' $where  GROUP BY i.id")->result();
     $alertCount = 0;
     foreach ($result as $value) {
-        $conversion_rate = (int)$value->conversion_rate?$value->conversion_rate:1;
-        $totalStock = ($value->total_purchase*$value->conversion_rate)  - $value->total_consumption - $value->total_modifiers_consumption - $value->total_waste + $value->total_consumption_plus - $value->total_consumption_minus + ($value->total_transfer_plus*$value->conversion_rate) - ($value->total_transfer_minus*$value->conversion_rate)  +  ($value->total_transfer_plus_2*$value->conversion_rate) -  ($value->total_transfer_minus_2*$value->conversion_rate)+ ($value->total_production*$value->conversion_rate);
-        if ($totalStock <= $value->alert_quantity) {
+        $stock = inventoryStockSummary($value);
+        if ($stock['is_low']) {
             if($value->id):
                 $alertCount++;
             endif;

@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="<?php echo base_url(); ?>assets/dist/css/custom/inventory.css">
 <section class="main-content-wrapper">
     <section class="content-header">
         <div class="col-md-12">
@@ -19,40 +20,24 @@
             <!-- /.box-header -->
             <input type="hidden" class="datatable_name" data-title="<?php echo lang('Alert_Inventory'); ?>" data-id_name="datatable">
             <div class="box-body table-responsive">
-                <table id="datatable" class="table table-striped">
+                <table id="datatable" class="table table-striped inventory-stock-table">
                     <thead>
                     <tr>
                         <th class="title ir_w_5"><?php echo lang('sn'); ?></th>
                         <th class="title ir_w_37"><?php echo lang('Ingredient_Code'); ?></th>
                         <th class="title ir_w_20"><?php echo lang('category'); ?></th>
-                        <th class="title ir_w_20"><?php echo lang('Stock_Amount'); ?></th>
-                        <th class="title ir_w_20"><?php echo lang('Alert_Amount'); ?></th>
+                        <th class="title stock-quantity"><?= lang('inventory_available_stock') ?> <span class="stock-unit"><?= lang('purchase_unit') ?></span></th>
+                        <th class="title stock-quantity"><?= lang('inventory_same_stock') ?> <span class="stock-unit"><?= lang('inventory_other_units') ?></span></th>
+                        <th class="title stock-quantity"><?= lang('alert_qty_amount') ?> <span class="stock-unit"><?= lang('purchase_unit') ?></span></th>
                     </tr>
                     </thead>
                     <tbody>
                     <?php
-                    $totalStock = 0;
-                    $grandTotal = 0;
-                    $alertCount = 0;
-                    $totalTK = 0;
                     if (!empty($inventory) && isset($inventory)):
                         foreach ($inventory as $key => $value):
-                            $conversion_rate = (int)$value->conversion_rate?$value->conversion_rate:1;
                             if($value->id):
-                                $totalStock = ($value->total_purchase*$value->conversion_rate)  - $value->total_consumption - $value->total_modifiers_consumption - $value->total_waste + $value->total_consumption_plus - $value->total_consumption_minus + ($value->total_transfer_plus*$value->conversion_rate) - ($value->total_transfer_minus*$value->conversion_rate)  +  ($value->total_transfer_plus_2*$value->conversion_rate) -  ($value->total_transfer_minus_2*$value->conversion_rate)+ ($value->total_production*$value->conversion_rate);
-                                if ($totalStock <= $value->alert_quantity):
-
-                                $last_purchase_price = getLastPurchaseAmount($value->id);
-                                $totalTK = $totalStock * $last_purchase_price;
-
-                                if ($totalStock >= 0) {
-                                    $grandTotal = $grandTotal + $totalStock * $last_purchase_price;
-                                }
-                                if($value->conversion_rate==0 || $value->conversion_rate==''){
-                                    $total_sale_unit = isset($value->conversion_rate) && (int)$value->conversion_rate?(int)($totalStock/1):'0';
-                                }else{
-                                    $total_sale_unit = isset($value->conversion_rate) && (int)$value->conversion_rate?(int)($totalStock/$value->conversion_rate):'0';
-                                }
+                                $stock = inventoryStockSummary($value);
+                                if ($stock['is_low']):
 
                                 $key++;
 
@@ -61,25 +46,9 @@
                                     <td class="ir_txt_center"><?php echo escape_output($key); ?></td>
                                     <td><?= escape_output($value->name . "(" . $value->code . ")") ?></td>
                                     <td><?php echo escape_output($value->category_name); ?></td>
-                                    <?php if($value->ing_type=="Plain Ingredient" && $value->is_direct_food!=2  && $value->conversion_rate!=1):?>
-                                        <td style="<?= ($totalStock <= $value->alert_quantity) ? 'color:red' : '' ?>"><?php echo ($total_sale_unit)  && $total_sale_unit>0? getAmtP($total_sale_unit) : getAmtP(0) ?><?php echo " " . $value->unit_name2 ?></span> <span><?= ($totalStock) ? getAmtP($totalStock%$conversion_rate) : getAmtP(0) ?><?= " " . escape_output($value->unit_name)?></span></td>
-                                    <?php else:
-                                        $stock_float = (float)((($total_sale_unit)  && $total_sale_unit>0? ($total_sale_unit) : (0))+(($totalStock) ? ($totalStock%$conversion_rate) : (0)));
-                                        ?>
-                                        <td style="<?= ($totalStock <= $value->alert_quantity) ? 'color:red' : '' ?>"><?php echo escape_output(getAmtP($stock_float)) ?> <?= " " . escape_output($value->unit_name)?></span></td>
-                                        <?php
-                                    endif
-                                    ?>
-                                    <td><?= escape_output(getAmtP($value->alert_quantity) . " ") ?>
-                                        <?php if($value->ing_type=="Plain Ingredient" && $value->is_direct_food!=2  && $value->conversion_rate!=1):?>
-                                            <?php echo " " . $value->unit_name2 ?>
-                                        <?php else:
-                                            ?>
-                                            <?= " " . escape_output($value->unit_name)?>
-                                            <?php
-                                        endif
-                                        ?>
-                                    </td>
+                                    <td class="stock-quantity<?= $stock['is_low'] ? ' stock-low' : '' ?>" data-order="<?= (float) $stock['purchase_quantity'] ?>"><span class="stock-number"><?= formatStockQuantity($stock['purchase_quantity']) ?></span> <span class="stock-unit"><?= escape_output($stock['purchase_unit']) ?></span></td>
+                                    <td class="stock-quantity<?= $stock['is_low'] ? ' stock-low' : '' ?>" data-order="<?= (float) $stock['consumption_quantity'] ?>"><span class="stock-number"><?= formatStockQuantity($stock['consumption_quantity'], 6) ?></span> <span class="stock-unit"><?= escape_output($stock['consumption_unit']) ?></span></td>
+                                    <td class="stock-quantity" data-order="<?= (float) $stock['alert_quantity'] ?>"><span class="stock-number"><?= formatStockQuantity($stock['alert_quantity']) ?></span> <span class="stock-unit"><?= escape_output($stock['purchase_unit']) ?></span></td>
                                 </tr>
                                 <?php
                              endif;
@@ -89,7 +58,6 @@
                     ?>
                     </tbody>
                 </table>
-                <input type="hidden" value="<?php echo escape_output(getAmtP($grandTotal)); ?>" id="grandTotal" name="grandTotal">
             </div>
             <!-- /.box-body -->
         </div>
