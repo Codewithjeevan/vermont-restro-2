@@ -278,21 +278,13 @@
 
                         foreach ($low_stock_ingredients as $value) {
                             if($value->id):
-                                $conversion_rate = (int)$value->conversion_rate?$value->conversion_rate:1;
-                                $totalStock = ($value->total_purchase*$value->conversion_rate)  - $value->total_consumption - $value->total_modifiers_consumption - $value->total_waste + $value->total_consumption_plus - $value->total_consumption_minus + ($value->total_transfer_plus*$value->conversion_rate) - ($value->total_transfer_minus*$value->conversion_rate)  +  ($value->total_transfer_plus_2*$value->conversion_rate) -  ($value->total_transfer_minus_2*$value->conversion_rate)+ ($value->total_production*$value->conversion_rate);
-                                if ($totalStock <= $value->alert_quantity):
-                                    $last_purchase_price = getLastPurchaseAmount($value->id);
-                                    $totalTK = $totalStock * $last_purchase_price;
-                                    if($value->conversion_rate==0 || $value->conversion_rate==''){
-                                        $total_sale_unit = isset($value->conversion_rate) && (int)$value->conversion_rate?(int)($totalStock/1):'0';
-                                    }else{
-                                        $total_sale_unit = isset($value->conversion_rate) && (int)$value->conversion_rate?(int)($totalStock/$value->conversion_rate):'0';
-                                    }
+                                $stock = inventoryStockSummary($value);
+                                if ($stock['is_low']):
                                     ?>
                                     <li>
                                         <span class="text"><?= escape_output($value->name . "(" . $value->code . ")") ?></span>
                                         <div class="ir_fl_right_c_red_pr_5">
-                                            <span><?php echo ($total_sale_unit)  && $total_sale_unit>0? number_format($total_sale_unit,2) : '0.0' ?><?php echo " " . $value->unit_name2 ?></span> <span><?= ($totalStock) ? getAmtP($totalStock%$conversion_rate) : getAmtP(0) ?><?= " " . escape_output($value->unit_name)?></span>
+                                            <span><?= formatStockQuantity($stock['consumption_quantity'], 6) ?> <?= escape_output($stock['consumption_unit']) ?></span>
                                         </div>
                                     </li>
                                     <?php
