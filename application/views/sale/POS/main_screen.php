@@ -1750,9 +1750,15 @@ foreach ($notifications as $single_notification){
         <div class="main-content-wrapper">
             <p id="admin_verify_password_msg" data-default_msg="<?php echo lang('admin_password_required_to_clear'); ?>"><?php echo lang('admin_password_required_to_clear'); ?></p>
             <p class="admin_verify_password_error display_none ir_color_red"><?php echo lang('incorrect_admin_password'); ?></p>
-            <div>
-                <label for="admin_verify_password_input"><?php echo lang('password'); ?></label>
-                <input type="password" class="special_textbox" placeholder="<?php echo lang('password'); ?>"
+            <div class="admin_verify_reason_row" style="display:none">
+                <label for="admin_verify_reason_input"><?php echo lang('reason'); ?> <span class="ir_color_red">*</span></label>
+                <input type="text" maxlength="255" autocomplete="off" class="special_textbox" placeholder="<?php echo lang('reason'); ?>"
+                       id="admin_verify_reason_input" />
+                <p class="admin_verify_reason_error ir_color_red" style="display:none"><?php echo lang('reason_required'); ?></p>
+            </div>
+            <div class="admin_verify_password_row">
+                <label for="admin_verify_password_input"><?php echo lang('password'); ?> / <?php echo lang('login_pin'); ?></label>
+                <input type="password" class="special_textbox" placeholder="<?php echo lang('password'); ?> / <?php echo lang('login_pin'); ?>"
                        id="admin_verify_password_input" />
             </div>
         </div>
@@ -3424,6 +3430,28 @@ foreach ($notifications as $single_notification){
                                             </ul>
 
                                             <input type="text" placeholder="<?php echo lang('token_number') ?>" onfocus="select();"  id="token_number" class="custom_field custom_field_token">
+                                            <?php
+                                            //Email bill (docs/email_invoice.md): shown only when Settings > Email Settings is on
+                                            //a view's $this is the loader: a library loaded here lives on the controller
+                                            $ei_CI = &get_instance();
+                                            $ei_CI->load->library('Invoice_mailer');
+                                            $ei_company_id = $this->session->userdata('company_id');
+                                            if ($ei_CI->invoice_mailer->isEnabled($ei_company_id)):
+                                                $ei_settings = $ei_CI->invoice_mailer->getSettings($ei_company_id);
+                                            ?>
+                                            <style>
+                                                .email_bill_box { display:flex; align-items:center; gap:8px; width:95.5%; margin-top:6px; }
+                                                .email_bill_box .email_bill_label { display:flex; align-items:center; gap:6px; margin:0; white-space:nowrap; cursor:pointer; font-weight:600; }
+                                                .email_bill_box .email_bill_label input { width:18px; height:18px; }
+                                                .email_bill_box .email_bill_input { flex:1; min-width:0; height:44px; padding:0 10px; border:1px solid #ced4da; border-radius:4px; }
+                                                .email_bill_box .email_bill_invalid { border-color:#e53935 !important; background:#fff5f5; }
+                                            </style>
+                                            <div class="email_bill_box" id="email_bill_box" data-auto_tick="<?php echo (int) $ei_settings->pos_auto_tick; ?>">
+                                                <label for="check_send_email" class="email_bill_label"><input id="check_send_email" type="checkbox"> <?php echo lang('ei_email_bill') ?></label>
+                                                <input type="email" id="email_bill_to" class="custom_field email_bill_input" maxlength="150" autocomplete="off" placeholder="<?php echo lang('ei_email_placeholder') ?>">
+                                            </div>
+                                            <input type="hidden" id="ei_pos_invalid" value="<?php echo escape_output(lang('ei_pos_invalid')); ?>">
+                                            <?php endif; ?>
 
                                         </div>
 
@@ -4132,6 +4160,8 @@ foreach ($notifications as $single_notification){
                              <i class="fa fa-angle-double-right"></i> <?php echo lang('ingredients_alert'); ?></a></li>
                     <li data-access="veiw-346" class="menu_assign_class" data-menu__cid="irp_9"><a href="<?php echo base_url()?>Inventory/inventoryFoodMenu">
                             <i class="fa fa-angle-double-right"></i> <?php echo lang('inventory_food_menu'); ?></a></li>
+                    <li data-access="add-131" class="menu_assign_class" data-menu__cid="irp_9"><a href="<?php echo base_url()?>Inventory/openingStock">
+                             <i class="fa fa-angle-double-right"></i> <?php echo lang('opening_stock'); ?></a></li>
                     <li data-access="add-131" class="menu_assign_class" data-menu__cid="irp_9"><a href="<?php echo base_url()?>Inventory_adjustment/addEditInventoryAdjustment">
                              <i class="fa fa-angle-double-right"></i> <?php echo lang('Add'); ?> <?php echo lang('inventory_adjustment'); ?></a></li>
                     <li data-access="view-131" class="menu_assign_class" data-menu__cid="irp_9"><a href="<?php echo base_url()?>Inventory_adjustment/inventoryAdjustments">
@@ -4284,6 +4314,7 @@ foreach ($notifications as $single_notification){
                     <li data-access="view-167" class="menu_assign_class" data-menu__cid="irp_15"><a href="<?php echo base_url()?>Report/detailedSaleReport"><i class="fa fa-angle-double-right"></i> <?php echo lang('detailed_sale_report'); ?></a></li>
                     <li data-access="view-169" class="menu_assign_class" data-menu__cid="irp_15"><a href="<?php echo base_url()?>Report/consumptionReport"><i class="fa fa-angle-double-right"></i> <?php echo lang('consumption_report'); ?></a></li>
                     <li data-access="view-171" class="menu_assign_class" data-menu__cid="irp_15"><a href="<?php echo base_url()?>Report/inventoryReport"><i class="fa fa-angle-double-right"></i> <?php echo lang('inventory_report'); ?></a></li>
+                    <li data-access="view-171" class="menu_assign_class" data-menu__cid="irp_15"><a href="<?php echo base_url()?>Report/monthlyInventoryReport"><i class="fa fa-angle-double-right"></i> <?php echo lang('monthly_inventory_report'); ?></a></li>
                     <li data-access="view-173" class="menu_assign_class" data-menu__cid="irp_15"><a href="<?php echo base_url()?>Report/getInventoryAlertList"><i class="fa fa-angle-double-right"></i> <?php echo lang('low_inventory_report'); ?></a></li>
                     <li data-access="view-175" class="menu_assign_class" data-menu__cid="irp_15"><a href="<?php echo base_url()?>Report/profitLossReport"><i class="fa fa-angle-double-right"></i> <?php echo lang('profit_loss_report'); ?></a></li>
                     <li data-access="view-179" class="menu_assign_class" data-menu__cid="irp_15"><a href="<?php echo base_url()?>Report/attendanceReport"><i class="fa fa-angle-double-right"></i> <?php echo lang('attendance_report'); ?></a></li>
@@ -4368,6 +4399,7 @@ foreach ($notifications as $single_notification){
     <script type="text/javascript" src="<?php echo base_url(); ?>assets/POS/js/howler.min.js"></script>
     <script src="<?php echo base_url(); ?>assets/dist/js/feather.min.js"></script>
     <script type="text/javascript" src="<?php echo base_url(); ?>frequent_changing/js/pos_script_v7.3.js?v=<?php echo filemtime(FCPATH.'frequent_changing/js/pos_script_v7.3.js'); ?>"></script>
+    <script type="text/javascript" src="<?php echo base_url(); ?>frequent_changing/js/pos_email_bill.js?v=<?php echo filemtime(FCPATH.'frequent_changing/js/pos_email_bill.js'); ?>"></script>
     <script src="<?php echo base_url(); ?>assets/POS/js/media.js"></script>
     <script type="text/javascript" src="<?php echo base_url(); ?>assets/plugins/notify/jquery.notifyBar.js"></script>
 

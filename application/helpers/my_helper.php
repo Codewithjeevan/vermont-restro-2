@@ -643,7 +643,7 @@ function setDefaultTimezone(){
     if ($zoneName)
         date_default_timezone_set($zoneName->zone_name);
 }
-function putAuditLog($user_id,$txt,$event,$date_time) {
+function putAuditLog($user_id,$txt,$event,$date_time,$extra=array()) {
     setDefaultTimezone();
 
     $CI = & get_instance();
@@ -654,8 +654,82 @@ function putAuditLog($user_id,$txt,$event,$date_time) {
     $data['outlet_id'] = $outlet_id;
     $data['date'] = date('Y-m-d');
     $data['details'] = $txt;
+    //sale_no, item_name, qty and reason need Update/inventory_stock_updates_migration.sql
+    if ($extra && $CI->db->field_exists('reason', 'tbl_audit_logs')) {
+        foreach (array('sale_no', 'item_name', 'qty', 'reason') as $field) {
+            if (isset($extra[$field])) {
+                $data[$field] = $extra[$field];
+            }
+        }
+    }
     $CI->db->insert("tbl_audit_logs", $data);
 
+}
+/**
+ * invoice number and items of a sale, in the shape putAuditLog() takes. One line per item.
+ * @access public
+ * @return array
+ * @param int
+ */
+function getSaleAuditFields($sale_id) {
+    $CI = & get_instance();
+    $sale_id = (int)$sale_id;
+    $sale = $CI->db->query("SELECT sale_no FROM tbl_sales WHERE id = $sale_id")->row();
+    $items = $CI->db->query("SELECT menu_name, qty FROM tbl_sales_details WHERE sales_id = $sale_id")->result();
+    $names = array();
+    $qtys = array();
+    foreach ($items as $item) {
+        $names[] = $item->menu_name;
+        $qtys[] = $item->qty;
+    }
+    return array(
+        'sale_no' => $sale ? $sale->sale_no : '',
+        'item_name' => implode("\n", $names),
+        'qty' => implode("\n", $qtys),
+    );
+}
+/**
+ * what the Audit Log Report shows for a row. Rows saved before the columns existed only have the
+ * details text, so the same values are read from that; an event that is not about a sale keeps
+ * its text under Reason so nothing disappears from the report.
+ * @access public
+ * @return array sale_no, item_name, qty, reason
+ * @param object tbl_audit_logs row
+ */
+function auditLogColumns($row) {
+    if (!empty($row->sale_no) || !empty($row->item_name) || !empty($row->reason)) {
+        return array(
+            'sale_no' => (string)$row->sale_no,
+            'item_name' => (string)$row->item_name,
+            'qty' => (string)$row->qty,
+            'reason' => (string)$row->reason,
+        );
+    }
+
+    $details = (string)$row->details;
+    $columns = array('sale_no' => '', 'item_name' => '', 'qty' => '', 'reason' => '');
+    if (preg_match('/Sale No:\s*([^<,]+)/', $details, $match)) {
+        $columns['sale_no'] = trim($match[1]);
+    }
+    if ($columns['sale_no'] === '') {
+        $columns['reason'] = trim(html_entity_decode(strip_tags($details), ENT_QUOTES, 'UTF-8'));
+        return $columns;
+    }
+    if (preg_match('/Reason:\s*(.*?)<\/b>/s', $details, $match)) {
+        $columns['reason'] = trim($match[1]);
+    }
+    //a removed item was logged as Name(Name) - 2qty, and the name itself can hold brackets
+    if (preg_match('/<br>([^<]*)\(\1\)\s*-\s*([\d.]+)\s*qty/', $details, $match)) {
+        $columns['item_name'] = trim($match[1]);
+        $columns['qty'] = $match[2];
+    } elseif (($items_at = strpos($details, 'Items:')) !== false && preg_match_all('/([^,<>]+?)\(([\d.]+) X [^)]*\)/', substr($details, $items_at), $matches)) {
+        $names = array_map(function ($name) {
+            return trim(html_entity_decode($name, ENT_QUOTES, 'UTF-8'));
+        }, $matches[1]);
+        $columns['item_name'] = implode("\n", $names);
+        $columns['qty'] = implode("\n", $matches[2]);
+    }
+    return $columns;
 }
 /**
  * get Main Menu
@@ -1798,6 +1872,58 @@ function salePaymentDetails($id,$outlet_id) {
     $results = $query_result->result();
     return $results;
 }
+function inventoryConversionRate($ingredient) {
+    $rate = (float) $ingredient->conversion_rate;
+    return $rate > 0 ? $rate : 1.0;
+}
+
+/** Stock movements are recorded in either purchase or consumption units. */
+function inventoryStockInConsumptionUnits($ingredient) {
+    $rate = (float) $ingredient->conversion_rate;
+    $stock = 0.0;
+    foreach (array('total_purchase', 'total_transfer_plus', 'total_transfer_plus_2', 'total_production') as $field) {
+        $stock += (float) ($ingredient->$field ?? 0) * $rate;
+    }
+    foreach (array('total_transfer_minus', 'total_transfer_minus_2') as $field) {
+        $stock -= (float) ($ingredient->$field ?? 0) * $rate;
+    }
+    $stock += (float) ($ingredient->total_consumption_plus ?? 0);
+    foreach (array('total_consumption', 'total_modifiers_consumption', 'total_waste', 'total_consumption_minus') as $field) {
+        $stock -= (float) ($ingredient->$field ?? 0);
+    }
+    return $stock;
+}
+
+/** Quantities have their own precision; currency settings must not round grams or pieces. */
+function formatStockQuantity($quantity, $precision = 4) {
+    $formatted = rtrim(rtrim(number_format((float) $quantity, $precision, '.', ''), '0'), '.');
+    return $formatted === '-0' || $formatted === '' ? '0' : $formatted;
+}
+
+/** Clarify legacy unit labels for display only, without changing the stored units. */
+function inventoryUnitLabel($name) {
+    $name = trim((string) $name);
+    if (preg_match('/^1\s*[*x×]\s*(\d+(?:\.\d+)?)\s+(.+)$/ui', $name, $pack)) {
+        return lang('inventory_pack') . ' (' . formatStockQuantity($pack[1]) . ' ' . $pack[2] . ')';
+    }
+    return preg_replace('/^1(?:\.0+)?\s+(?=\p{L})/u', '', $name);
+}
+
+function inventoryStockSummary($ingredient) {
+    $consumption = inventoryStockInConsumptionUnits($ingredient);
+    $purchase = $consumption / inventoryConversionRate($ingredient);
+    $alert = (float) $ingredient->alert_quantity;
+    return array(
+        'consumption_quantity' => $consumption,
+        'purchase_quantity' => $purchase,
+        'alert_quantity' => $alert,
+        // Low Qty is stored in purchase units. Ignore only floating point arithmetic noise.
+        'is_low' => round($purchase, 8) <= $alert,
+        'consumption_unit' => inventoryUnitLabel($ingredient->unit_name),
+        'purchase_unit' => inventoryUnitLabel($ingredient->unit_name2),
+    );
+}
+
 /**
  * get Alert Count
  * @access public
@@ -1824,9 +1950,8 @@ function getAlertCount() {
 FROM tbl_ingredients i  LEFT JOIN (select * from tbl_ingredients where del_status='Live') ingr_tbl ON ingr_tbl.id = i.id LEFT JOIN (select * from tbl_ingredient_categories where del_status='Live') ingr_cat_tbl ON ingr_cat_tbl.id = ingr_tbl.category_id LEFT JOIN (select * from tbl_units where del_status='Live') ingr_unit_tbl ON ingr_unit_tbl.id = ingr_tbl.unit_id  LEFT JOIN (select * from tbl_units where del_status='Live') ingr_unit_tbl2 ON ingr_unit_tbl2.id = ingr_tbl.purchase_unit_id WHERE  i.company_id= '$company_id' AND i.del_status='Live' $where  GROUP BY i.id")->result();
     $alertCount = 0;
     foreach ($result as $value) {
-        $conversion_rate = (int)$value->conversion_rate?$value->conversion_rate:1;
-        $totalStock = ($value->total_purchase*$value->conversion_rate)  - $value->total_consumption - $value->total_modifiers_consumption - $value->total_waste + $value->total_consumption_plus - $value->total_consumption_minus + ($value->total_transfer_plus*$value->conversion_rate) - ($value->total_transfer_minus*$value->conversion_rate)  +  ($value->total_transfer_plus_2*$value->conversion_rate) -  ($value->total_transfer_minus_2*$value->conversion_rate)+ ($value->total_production*$value->conversion_rate);
-        if ($totalStock <= $value->alert_quantity) {
+        $stock = inventoryStockSummary($value);
+        if ($stock['is_low']) {
             if($value->id):
                 $alertCount++;
             endif;
@@ -2220,6 +2345,34 @@ function getLastPurchaseAmount($id) {
         $returnPrice = isset($ings->purchase_price) && $ings->purchase_price?$ings->purchase_price:0;
     }
     return $returnPrice;
+}
+/**
+ * last purchase price of every ingredient of an outlet, as it was on a date. The stock page and
+ * the monthly inventory report both use it so their values tally. Deleted lines and zero prices
+ * are skipped; an ingredient missing from the result falls back to its own purchase_price.
+ * @access public
+ * @return array ingredient_id => price per purchase unit
+ * @param int
+ * @param string Y-m-d, empty means up to now
+ */
+function getIngredientPricesAsOf($outlet_id, $as_of = '') {
+    $CI = & get_instance();
+    $CI->db->select('tbl_purchase_ingredients.ingredient_id, tbl_purchase_ingredients.unit_price');
+    $CI->db->from('tbl_purchase_ingredients');
+    $CI->db->join('tbl_purchase', 'tbl_purchase.id = tbl_purchase_ingredients.purchase_id');
+    $CI->db->where('tbl_purchase_ingredients.outlet_id', (int)$outlet_id);
+    $CI->db->where('tbl_purchase_ingredients.del_status', 'Live');
+    $CI->db->where('tbl_purchase_ingredients.unit_price >', 0);
+    if ($as_of != '') {
+        $CI->db->where('tbl_purchase.date <=', $as_of);
+    }
+    $CI->db->order_by('tbl_purchase.date', 'ASC');
+    $CI->db->order_by('tbl_purchase_ingredients.id', 'ASC');
+    $prices = array();
+    foreach ($CI->db->get()->result() as $row) {
+        $prices[$row->ingredient_id] = (float)$row->unit_price;
+    }
+    return $prices;
 }
 /**
  * get Purchase Ingredients
