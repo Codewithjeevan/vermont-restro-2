@@ -18,6 +18,8 @@
       }
       //geeting hidden files data from views/sale/POS/hidden_input_html.php file.
       let base_url = $("base").attr("data-base");
+      const editSaleId = Number($("#edit_sale_id").val());
+      const savedOrder = JSON.parse($("#edit_order").text() || "null");
       let outlet_name = $("#outlet_name").val();
       let txt_kot = $("#txt_kot").val();
       let invoice_logo = $("#invoice_logo").val();
@@ -2062,23 +2064,39 @@
           });
       }
   
-      function push_online_update(orders){
+      function submitEditedSale(order){
+          const submit = $("#finalize_order_button");
+          if (submit.prop("disabled")) return;
+          submit.prop("disabled", true);
+          const payments = readPaymentList();
+          const primary = payments.find(payment => Number(payment.payment_id) === Number(savedOrder.payment_method_type)) || payments[0];
+          const selectedMethod = Number($("#is_multi_currency").val()) === 1 ? 1 : (primary ? primary.payment_id : 0);
+          const edited = Object.assign({}, order, invoicePaymentFields(payments, selectedMethod, order.split_sale_id));
+          applyFinalizeDiscount(edited, Number($("#sub_total_discount_finalize").val()));
+          edited.send_sms_status = getSmsSeedStatus();
+          delete edited.send_email_status;
+          delete edited.email_bill_to;
+          let orders = JSON.stringify(edited);
+          if (window.posEmailBill) orders = window.posEmailBill.attach(orders);
           $.ajax({
               url:base_url+"Sale/push_online",
               method:"post",
-              async: false,
               data:{
                   orders : orders,
-                  sales_id : '',
-                  csrf_name_: csrf_value_
+                  edit_sale_id : editSaleId,
+                  csrf_irestoraplus: csrf_value_
               },
               success:function(response) {
-                  let edit_sale_id = $("#edit_sale_id").val();
-                  window.location.href = base_url+"Sale/sales/"+edit_sale_id;
+                  if (Number(response) === editSaleId) {
+                      window.location.href = base_url+"Sale/sales/"+editSaleId;
+                  } else {
+                      toastr.error(a_error);
+                  }
               },
               error:function(){
-  
-              }
+                  toastr.error(a_error);
+              },
+              complete:function(){ submit.prop("disabled", false); }
           });
       }
   
@@ -3441,7 +3459,8 @@
         .datepicker({
           autoclose: true,
           format: "yyyy-mm-dd",
-          startDate: "0",
+          startDate: editSaleId ? $("#edit_sale_date").val() : "0",
+          endDate: editSaleId ? $("#edit_sale_date").val() : Infinity,
           todayHighlight: true,
         })
         .datepicker("update", open_invoice_date_hidden);
@@ -8649,6 +8668,7 @@
         checkDiscountType();
       });
       $(document).on("click", "#cancel_discount_modal", function (e) {
+        if (editSaleId && $(this).closest("#order_payment_modal").length) return;
         $("#sub_total_discount").val("");
         $("#sub_total_discount1").val("");
         checkDiscountType();
@@ -8787,7 +8807,10 @@
           let self_order_table_id = Number($("#self_order_table_id").val());
           let is_online_order = $("#is_online_order").val();
           let waiter_app_status = $("#waiter_app_status").val();
-          let edit_sale_id = Number($("#edit_sale_id").val());
+          if (editSaleId && !savedOrder) {
+              toastr.error(a_error);
+              return;
+          }
           let is_login_checker = false;
           let online_customer_id = Number($("#online_customer_id").val());
     
@@ -8805,7 +8828,7 @@
               }
               focusSearch();
               let sale_id = Number($("#update_sale_id").val());
-              if(sale_id){
+              if(sale_id && !editSaleId){
                   //remove previous order tables
                   removeOrderTablesBySaleId(sale_id,'');
               }
@@ -8998,7 +9021,10 @@
   
                   let sale_no_new = 0;
                   let random_code = '';
-                  if(sale_id){
+                  if(editSaleId){
+                      sale_no_new = savedOrder.sale_no;
+                      random_code = savedOrder.random_code;
+                  }else if(sale_id){
                       let sale_no_new_hidden = $("#sale_no_new_hidden").val();
                       let random_code_hidden = $("#random_code_hidden").val();
                       sale_no_new = sale_no_new_hidden;
@@ -9013,16 +9039,8 @@
 
                   }
                   let open_invoice_date_hidden = $("#open_invoice_date_hidden").val();
-                  let edit_sale_date = $("#edit_sale_date").val();
-                  let edit_date_time = $("#edit_date_time").val();
-                  let date_time_tmp = getDateTime()[0];
-                  let order_time_tmp = getDateTime()[1];
-                  if(edit_sale_id){
-                      sale_no_new = $("#edit_sale_no").val();
-                      date_time_tmp = edit_date_time;
-                      order_time_tmp = edit_date_time;
-                      open_invoice_date_hidden = edit_sale_date;
-                  }
+                  const orderDateTime = editSaleId ? [savedOrder.date_time, savedOrder.order_time] : getDateTime();
+                  if (editSaleId) open_invoice_date_hidden = savedOrder.sale_date;
   
                   let order_status = 1;
                   let rounding_amount_hidden = $("#rounding_amount_hidden").val();
@@ -9060,8 +9078,8 @@
                   order_info += '"total_items_in_cart_qty":"' + total_items_in_cart_qty + '",';
                   order_info += '"sub_total":"' + sub_total + '",';
                   order_info +='"sale_date":"' + open_invoice_date_hidden + '",';
-                  order_info +='"date_time":"' + getDateTime()[0] + '",';
-                  order_info +='"order_time":"' + getDateTime()[1] + '",';
+                  order_info +='"date_time":"' + orderDateTime[0] + '",';
+                  order_info +='"order_time":"' + orderDateTime[1] + '",';
                   order_info += '"charge_type":"' + charge_type + '",';
                   order_info += '"total_vat":"' + total_vat + '",';
                   order_info += '"total_payable":"' + total_payable + '",';
@@ -9094,7 +9112,11 @@
                
   
                   let total_person = 0;
-                  if(!sale_id){
+                  if(editSaleId && !hidden_table_id){
+                      order_info += '"orders_table":' + JSON.stringify(savedOrder.orders_table || []) + ',';
+                      order_info += '"total_orders_table":' + JSON.stringify(savedOrder.total_orders_table || 0) + ',';
+                      order_info += '"orders_table_text":' + JSON.stringify(savedOrder.orders_table_text || '') + ',';
+                  }else if(!sale_id){
                       let orders_table = "";
                       orders_table += '"orders_table":';
                       orders_table += "[";
@@ -9377,8 +9399,14 @@
                   let outlet_id_indexdb = $("#outlet_id_indexdb").val();
                   let company_id_indexdb = $("#company_id_indexdb").val();
   
-                  if(edit_sale_id){
-                      push_online_update(order_info);
+                  if(editSaleId){
+                      const edited = Object.assign({}, savedOrder, JSON.parse(order_info));
+                      const cartDiscount = get_sub_total_discount_amount(String(savedOrder.sub_total_discount_value || 0), savedOrder.sub_total);
+                      const finalizedDiscount = Number((Number(savedOrder.sub_total_discount_amount) - cartDiscount).toFixed(ir_precision));
+                      $("#sub_total_discount_finalize").val(finalizedDiscount > 0 ? finalizedDiscount : "");
+                      openInvoicePayment(edited);
+                      restoreEditPayments();
+                      $("#order_payment_modal").data("editedOrder", edited);
                   }else{
                       if(is_self_order=="Yes" || is_online_order=="Yes"){
                           push_online_for_kitchen(order_info,'Yes',sale_id);
@@ -9414,6 +9442,10 @@
           }
       });
       $(document).on("click", "#direct_invoice", function (e) {
+          if (editSaleId) {
+              $(".place_order_operation[data-type=2]").first().trigger("click");
+              return;
+          }
           let pos_25 = Number($("#pos_25").val());
           if(pos_25){
               //focus search field
@@ -10029,6 +10061,11 @@
             return false;
         }
         let due_amount_invoice_input = Number($("#finalize_total_due").html());
+        const editedOrder = $("#order_payment_modal").data("editedOrder");
+        if (editedOrder && due_amount_invoice_input < 0) {
+            toastr.error($("#order_payment_modal").attr("data-overpaid") + " " + (-due_amount_invoice_input).toFixed(ir_precision));
+            return;
+        }
         let customer_id = $("#selected_invoice_sale_customer").val();
         let status = true;
         if (customer_id == 1) {
@@ -10037,6 +10074,10 @@
           }
         }
         if (status == true) {
+            if (editedOrder) {
+                submitEditedSale(editedOrder);
+                return;
+            }
   
             $(".change_amount_div").hide();
             $("#change_amount_div_").text(0);
@@ -13762,86 +13803,56 @@
       });
     }
   
-    function close_order(sale_id, payment_method_type, paid_amount, due_amount,sub_total_discount_finalize,is_staff_meal) {
-      let given_amount_input = $("#given_amount_input").val();
-      let change_amount_input = $("#change_amount_input").val();
-  
-        let payment_info = "[";
-  
-        if ($(".payment_list_counter").length > 0) {
-            let k = 1;
-            $(".payment_list_counter").each(function (i, obj) {
-                let payment_name = $(this).attr("data-payment_name");
-                let usage_point = $(this).attr("data-usage_point");
-                let payment_id = $(this).attr("data-payment_id");
-                let amount = $(this).attr("data-amount");
-                payment_info +=
-                    '{"payment_id":"' +
-                    payment_id +
-                    '","payment_name":"' + payment_name +
-                    '","usage_point":"' + usage_point +
-                    '","amount":"' +
-                    amount +
-                    '"';
-                payment_info +=
-                    k == $(".payment_list_counter").length ? "}" : "},";
-                k++;
-            });
+    function readPaymentList() {
+        return $("#payment_list_div .payment_list_counter").map(function () {
+            const row = $(this);
+            return {
+                payment_id: row.attr("data-payment_id"),
+                payment_name: row.attr("data-payment_name"),
+                usage_point: row.attr("data-usage_point"),
+                amount: row.attr("data-amount")
+            };
+        }).get();
+    }
+
+    function invoicePaymentFields(payments, method, splitSaleId) {
+        const paymentJson = JSON.stringify(payments);
+        return {
+            order_status: 3,
+            payment_method_type: method,
+            payment_object: Number(splitSaleId) ? paymentJson : JSON.stringify(paymentJson),
+            paid_amount: $("#finalize_total_paid").text(),
+            due_amount: $("#finalize_total_due").text(),
+            is_multi_currency: $("#is_multi_currency").val(),
+            multi_currency: $("#multi_currency").val(),
+            multi_currency_rate: $("#multi_currency_rate").val(),
+            multi_currency_amount: $("#multi_currency_amount").val(),
+            hidden_given_amount: $("#hidden_given_amount").val(),
+            hidden_change_amount: $("#hidden_change_amount").val(),
+            token_number: $("#token_number").val()
+        };
+    }
+
+    function applyFinalizeDiscount(order, discount) {
+        if (discount) {
+            order.sub_total_discount_type = "fixed";
+            order.total_payable = Number(order.total_payable) - discount;
+            order.sub_total_discount_amount = Number(order.sub_total_discount_amount) + discount;
+            order.total_discount_amount = Number(order.total_discount_amount) + discount;
         }
-        payment_info += "]";
-  
-         sub_total_discount_finalize = Number(sub_total_discount_finalize);
-  
-        let payment_object = JSON.stringify(payment_info);
-        paid_amount = $("#finalize_total_paid").html();
-        due_amount = $("#finalize_total_due").html();
-  
-        let is_multi_currency = $("#is_multi_currency").val();
-        let multi_currency = $("#multi_currency").val();
-        let multi_currency_rate = $("#multi_currency_rate").val();
-        let multi_currency_amount = $("#multi_currency_amount").val();
-        let token_number = $("#token_number").val();
-        let total_payable = Number($("#finalize_total_payable").attr("data-original_payable"));
-        let res = get_all_information_from_indexeddb(sale_id).then(function(order_info){
-            let order_object = JSON.parse(order_info);
-  
-            let sub_total_discount_type = "percentage";
-            let total_payable = order_object.total_payable;
-            let sub_total_discount_amount = order_object.sub_total_discount_amount;
-            let total_discount_amount = order_object.total_discount_amount;
-  
-            if(sub_total_discount_finalize){
-                sub_total_discount_type = "fixed";
-                total_payable = Number(order_object.total_payable) - sub_total_discount_finalize;
-                sub_total_discount_amount = Number(order_object.sub_total_discount_amount) + sub_total_discount_finalize;
-                total_discount_amount = Number(order_object.total_discount_amount) + sub_total_discount_finalize;
-            }
-            // order_info.sale_id = sale_id;
-            order_object.order_status = 3;
-            order_object.payment_method_type = payment_method_type;
-            order_object.paid_amount = paid_amount;
-            order_object.due_amount = due_amount;
-            order_object.is_multi_currency = is_multi_currency;
-            order_object.multi_currency = multi_currency;
-            order_object.multi_currency_rate = multi_currency_rate;
-            order_object.multi_currency_amount = multi_currency_amount;
-            order_object.payment_object = payment_object;
-            order_object.sub_total_discount_type = sub_total_discount_type;
-            order_object.total_payable = total_payable;
-            order_object.sub_total_discount_amount = sub_total_discount_amount;
-            order_object.total_discount_amount = total_discount_amount;
-            order_object.token_number = token_number;
-            order_object.is_staff_meal = is_staff_meal ? 1 : 0;
-            order_object.paid_date_time = getDateTime()[0];
-            order_object.send_sms_status = getSmsSeedStatus();
-  
-            let hidden_given_amount = $("#hidden_given_amount").val();
-            let hidden_change_amount = $("#hidden_change_amount").val();
-  
-            order_object.hidden_given_amount = hidden_given_amount;
-            order_object.hidden_change_amount = hidden_change_amount;
-  
-            add_to_recent_sale_by_ajax(JSON.stringify(order_object), sale_id);
+    }
+
+    function close_order(sale_id, payment_method_type, paid_amount, due_amount,sub_total_discount_finalize,is_staff_meal) {
+        // Capture the payment screen before the caller resets it.
+        const payment = invoicePaymentFields(readPaymentList(), payment_method_type);
+        get_all_information_from_indexeddb(sale_id).then(function(order_info){
+            const order = Object.assign(JSON.parse(order_info), payment);
+            order.sub_total_discount_type = "percentage";
+            applyFinalizeDiscount(order, Number(sub_total_discount_finalize));
+            order.is_staff_meal = is_staff_meal ? 1 : 0;
+            order.paid_date_time = getDateTime()[0];
+            order.send_sms_status = getSmsSeedStatus();
+            add_to_recent_sale_by_ajax(JSON.stringify(order), sale_id);
             delete_from_sale(sale_id);
         });
     }
@@ -16027,12 +16038,11 @@
       do_addition_of_item_and_modifiers_price();
     }
      //action for edit sale
-     let edit_sale_id = Number($("#edit_sale_id").val());
-     let edit_content_object = ($(".edit_content_object").html());
-      if(edit_sale_id){
-       let response = JSON.parse(edit_content_object);
-       $("#place_edit_order").html(update_order);
-        arrange_info_on_the_cart_to_modify(response);
+      if(editSaleId && savedOrder){
+          $("#place_edit_order").html(update_order);
+          // The legacy checkout also used this field for its separate finalize discount.
+          savedOrder.sub_total_discount_type = String(savedOrder.sub_total_discount_value || "").endsWith("%") ? "percentage" : "fixed";
+          arrange_info_on_the_cart_to_modify(savedOrder);
       }
     /**************POS table view (landing screen) *******************/
     //#show_tables_modal2 is no longer a centred popup: custom_pos.css lays it over #main_part (inside
@@ -16337,7 +16347,9 @@
         posTableView.close();
         $(".delivery_button").trigger("click");
     });
-    $(document).on("click", "#order_payment_modal .cancel", function () {
+    $(document).on("click", "#order_payment_modal .cancel, #order_payment_modal .alertCloseIcon", function () {
+        $("#order_payment_modal").removeData("editedOrder");
+        if (editSaleId || $(this).hasClass("alertCloseIcon")) return;
         //payment skipped, e.g. after Quick Invoice (the order is placed and running by then): back to the
         //tables. With an order still in the cart (Invoice from the left panel) the cashier stays on it
         if (!$(".order_holder .single_order").length) {
@@ -19919,6 +19931,90 @@
               }
           });
       }
+      function openInvoicePayment(order) {
+          const total = Number(order.total_payable).toFixed(ir_precision);
+          $("#payment_list_div").empty();
+          $(".empty_title").show();
+          $("#finalize_total_payable").text(total).attr("data-original_payable", total);
+          $("#finalize_total_due").text(total);
+          $("#selected_invoice_sale_customer").val(order.customer_id);
+          $("#pay_amount_invoice_input").val(total);
+          $("#finalize_previous_due").text(Number(order.previous_due_tmp || 0).toFixed(ir_precision));
+          $(".previous_due_div").show().css("opacity", Number(order.previous_due_tmp) ? 1 : 0);
+          $(".loyalty_point_div, .finalize_modal_is_mul_currency").hide();
+          $(".set_no_access").removeClass("no_access");
+          $("#is_multi_currency, #finalize_amount_input").val("");
+          $(".badge_custom").remove();
+          $("#cart_modal_total_item_text").text(Number(order.total_items_in_cart_qty).toFixed(0));
+          $("#cart_modal_total_subtotal_text").text(Number(order.sub_total).toFixed(ir_precision));
+          $("#cart_modal_total_discount_text").text(Number(order.sub_total_discount_amount).toFixed(ir_precision));
+          const discount = Number(order.total_discount_amount).toFixed(ir_precision);
+          $("#cart_modal_total_discount_all_text").text(discount).attr("data-original_discount", discount);
+          $("#cart_modal_total_tax_text").text(Number(order.total_vat).toFixed(ir_precision));
+          $("#cart_modal_total_charge_text").text(Number(order.delivery_charge_actual_charge).toFixed(ir_precision));
+          $("#cart_modal_total_tips_text").text(Number(order.tips_amount_actual_charge).toFixed(ir_precision));
+          $("#cart_modal_total_rounding_texts").text(Number(order.rounding_amount_hidden).toFixed(ir_precision));
+          $("#open_invoice_date_hidden").val(order.sale_date);
+          $(".datepicker_custom").datepicker("update", order.sale_date);
+          $("#finalize_update_type").text("2");
+          $("#order_payment_modal").removeData("editedOrder").removeClass("inActive").addClass("active");
+          $(".pos__modal__overlay").fadeIn(200);
+          checkSMSDisabled(order.customer_id);
+          set_default_payment();
+          cal_finalize_modal("");
+      }
+
+      function appendPaymentLine(id, name, amount, points) {
+          const formatted = Number(amount).toFixed(ir_precision);
+          const row = $("<li>", {class: "payment_list_counter"}).attr({
+              "data-payment_id": id, "data-payment_name": name, "data-amount": formatted, "data-usage_point": points
+          });
+          $("<span>", {class: "payment-type-name"}).text(name).appendTo(row);
+          const value = $("<div>").text(currency).appendTo(row);
+          $("<span>", {class: "payment_list_amount"}).text(formatted).appendTo(value);
+          $("<i>", {class: "fas fa-times-circle remove_paid_item"}).appendTo(value);
+          $("#payment_list_div").append(row);
+          $(".empty_title").hide();
+      }
+
+      function restoreEditPayments() {
+          const payments = JSON.parse($("#edit_payments").text());
+          $("#finalize_given_amount_input, #finalize_change_amount_input, #multi_currency_amount, #multi_currency_rate").val("");
+          $("#multi_currency").val("").trigger("change.select2");
+          $("#hidden_given_amount").val(savedOrder.hidden_given_amount);
+          $("#hidden_change_amount").val(savedOrder.hidden_change_amount);
+          const change = Number(savedOrder.hidden_change_amount || 0);
+          $(".change_amount_div").toggle(change > 0);
+          $("#change_amount_div_").text(change.toFixed(ir_precision));
+          $("#token_number").val(savedOrder.token_number);
+          if (payments.length) {
+              const primaryId = Number(payments[0].currency_type) === 1 ? 1 : Number(payments[0].payment_id);
+              $(".set_payment[data-id='" + primaryId + "']").trigger("click");
+          }
+          set_finalize_discount();
+          for (const payment of payments) {
+              if (Number(payment.currency_type) === 1) {
+                  const currencies = $("#multi_currency");
+                  let option = currencies.find("option").filter(function () { return this.value === payment.multi_currency; });
+                  if (!option.length) {
+                      option = $(new Option(payment.multi_currency, payment.multi_currency)).appendTo(currencies);
+                  }
+                  option.attr("data-multi_currency", payment.multi_currency_rate);
+                  currencies.val(payment.multi_currency).trigger("change.select2");
+                  $("#is_multi_currency").val(1);
+                  $("#multi_currency_rate").val(payment.multi_currency_rate);
+                  const total = Number($("#finalize_total_payable").text());
+                  $("#multi_currency_amount").val(total === Number(savedOrder.total_payable) ? payment.amount : (total * payment.multi_currency_rate).toFixed(2));
+                  $(".set_no_access").addClass("no_access");
+                  $(".finalize_modal_is_mul_currency").show();
+              } else {
+                  const method = $(".set_payment[data-id='" + Number(payment.payment_id) + "']");
+                  appendPaymentLine(payment.payment_id, payment.payment_name || method.text(), payment.amount, payment.usage_point || 0);
+              }
+          }
+          cal_finalize_modal("");
+      }
+
       $(document).on("click", ".invoice_btn_class", function (e) {
           let this_bill_type = Number($(this).attr('data-type'));
           let sale_id = $(".holder .order_details .single_order[data-selected=selected]").attr("id").substr(6);
@@ -19940,62 +20036,7 @@
   
                   let res = get_all_information_from_indexeddb_checker(sale_id).then(function(data){
                       let response = jQuery.parseJSON(data.order);
-                      if(response !== null) {
-                          $(".empty_title").show();
-                          $("#payment_list_div").html('');
-  
-                          $("#finalize_total_payable").html(Number(response.total_payable).toFixed(ir_precision));
-                          $("#finalize_total_payable").attr('data-original_payable',Number(response.total_payable).toFixed(ir_precision));
-                          $("#finalize_total_due").html(Number(response.total_payable).toFixed(ir_precision));
-                          $("#selected_invoice_sale_customer").val(response.customer_id);
-                          $("#pay_amount_invoice_input").val(Number(response.total_payable).toFixed(ir_precision));
-  
-                          $("#order_payment_modal").removeClass("inActive");
-                          $("#order_payment_modal").addClass("active");
-                          $(".pos__modal__overlay").fadeIn(200);
-                          checkSMSDisabled(response.customer_id);
-  
-                          $("#open_invoice_date_hidden").val(response.sale_date);
-  
-  
-                          if(Number(response.previous_due_tmp)){
-                              $(".previous_due_div").css('opacity','1');
-                              $("#finalize_previous_due").html(Number(response.previous_due_tmp).toFixed(ir_precision));
-  
-                          }else{
-                              $(".previous_due_div").css('opacity','0');
-                          }
-                          $("#is_multi_currency").val('');
-                          $(".set_no_access").removeClass('no_access');
-                          $(".finalize_modal_is_mul_currency").hide(300);
-                          $("#finalize_amount_input").html('');
-                          $(".badge_custom").remove();
-                          $(".previous_due_div").show();
-                          $(".loyalty_point_div").hide();
-                          //cart details button
-                          $("#cart_modal_total_item_text").html(Number(response.total_items_in_cart_qty).toFixed(0));
-                          $("#cart_modal_total_subtotal_text").html(Number(response.sub_total).toFixed(ir_precision));
-                          $("#cart_modal_total_discount_text").html(Number(response.sub_total_discount_amount).toFixed(ir_precision));
-                          $("#cart_modal_total_discount_all_text").html(Number(response.total_discount_amount).toFixed(ir_precision));
-                          $("#cart_modal_total_discount_all_text").attr('data-original_discount',Number(response.total_discount_amount).toFixed(ir_precision));
-                          $("#cart_modal_total_tax_text").html(Number(response.total_vat).toFixed(ir_precision));
-                          $("#cart_modal_total_charge_text").html(Number(response.delivery_charge_actual_charge).toFixed(ir_precision));
-                          $("#cart_modal_total_tips_text").html(Number(response.tips_amount_actual_charge).toFixed(ir_precision));
-                          $("#cart_modal_total_rounding_texts").html(Number(response.rounding_amount_hidden).toFixed(ir_precision));
-  
-                          set_default_payment();
-                          cal_finalize_modal('');
-                          $(".datepicker_custom")
-                              .datepicker({
-                                  autoclose: true,
-                                  format: "yyyy-mm-dd",
-                                  startDate: "0",
-                                  todayHighlight: true,
-                              })
-                              .datepicker("update", response.sale_date);
-  
-                          $("#finalize_update_type").html("2"); //when 2 update payment method, close time and order_status to 3
-                      }
+                      if (response) openInvoicePayment(response);
                   });
               } else {
                   toastr['error']((please_select_order_to_proceed + "!"), '');
@@ -20311,7 +20352,6 @@
               }else{
                   let customer_id_loyalty = Number($("#selected_invoice_sale_customer").val());
                   if(customer_id_loyalty!=1){
-                      let sale_id = $(".holder .order_details .single_order[data-selected=selected]").attr("id").substr(6);
                       $.ajax({
                           url: base_url + "Sale/getTotalLoyaltyPoint",
                           method: "POST",
@@ -20562,14 +20602,6 @@
                 if(status==true){
                     $("#finalize_amount_input").css("border","1px solid #bcbdbe");
   
-                    let html = '<li class="payment_list_counter" data-usage_point="'+usage_point+'" data-payment_name="'+payment_name+'" data-payment_id="'+payment_id+'" data-amount="'+finalize_amount_input.toFixed(ir_precision)+'">\n' +
-                        '                                                    <span class="payment-type-name">'+payment_name+'</span>\n' +
-                        '                                                    <div>\n' +
-                        '                                                        '+currency+'<span class="payment_list_amount">'+finalize_amount_input.toFixed(ir_precision)+'</span>\n' +
-                        '                                                        <i class="fas fa-times-circle remove_paid_item"></i>\n' +
-                        '                                                    </div>\n' +
-                        '                                                </li>';
-  
                     if(check_exist==true){
                         let already_added = $("#already_added").val();
                         toastr['error']((already_added), '');
@@ -20603,8 +20635,7 @@
                             }
                         });
   
-                        $(".empty_title").hide();
-                        $("#payment_list_div").append(html);
+                        appendPaymentLine(payment_id, payment_name, finalize_amount_input, usage_point);
                         $("#finalize_amount_input").val('');
                         $("#finalize_amount_input").focus();
                         $(".badge_custom").remove();

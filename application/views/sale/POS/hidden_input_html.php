@@ -368,10 +368,11 @@ $sms_send_auto = $this->session->userdata('sms_send_auto');
 <input type="hidden" id="transfer_transferred_msg" value="<?php echo lang('transfer_transferred_msg'); ?>">
 <?php if($is_self_order!="Yes"){?>
     <input type="hidden" id="edit_sale_id" value="<?php echo $sale_details->id??''?>">
-    <input type="hidden" id="edit_sale_no" value="<?php echo $sale_details->sale_no??''?>">
-    <input type="hidden" id="edit_sale_date" value="<?php echo $sale_details->sale_date??''?>">
-    <input type="hidden" id="edit_date_time" value="<?php echo $sale_details->date_time??''?>">
-    <div style="display:none" class="edit_content_object"><?php echo $sale_details->self_order_content??''?></div>
+    <input type="hidden" id="edit_sale_date" value="<?php echo escape_output($sale_details->sale_date??'')?>">
+    <?php if (isset($sale_details)) { ?>
+        <script type="application/json" id="edit_order"><?php echo json_encode($edit_order, JSON_HEX_TAG); ?></script>
+        <script type="application/json" id="edit_payments"><?php echo json_encode($edit_payments, JSON_HEX_TAG); ?></script>
+    <?php } ?>
     <?php } ?>
 <input type="hidden" id="no_item_error" value="<?php echo lang('no_item_error'); ?>">
 <input type="hidden" id="invoice_no_reserve_error" value="<?php echo lang('invoice_no_reserve_error'); ?>">

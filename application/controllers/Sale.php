@@ -575,8 +575,58 @@ class Sale extends Cl_Controller {
         $data['only_modifiers'] = $this->Common_model->getAllByCompanyIdForDropdown($company_id, 'tbl_modifiers');
         $data['kitchens'] = $this->Common_model->getAllByOutletId($outlet_id, "tbl_kitchens");
         $data['notifications'] = $this->get_new_notification();
-        $data['sale_details'] = $this->Common_model->getDataById($sale_id, "tbl_sales");
+        $data['sale_details'] = null;
+        // A QR self-order URL uses this segment for the table ID.
+        if ($sale_id && $is_self_order !== 'Yes') {
+            $sale = $this->db->get_where('tbl_sales', array('id' => (int)$sale_id,
+                'company_id' => $company_id, 'outlet_id' => $outlet_id, 'del_status' => 'Live'))->row();
+            if (!$sale) {
+                show_404();
+            }
+            $data['sale_details'] = $sale;
+            $order = json_decode($sale->self_order_content ?? '');
+            if ($order) {
+                $order->id = $sale->id;
+                $order->sale_no = $sale->sale_no;
+                $order->sale_date = $sale->sale_date;
+                $order->random_code = $sale->random_code;
+                $order->token_number = $sale->token_number;
+                $order->payment_method_type = $sale->payment_method_id;
+                $order->hidden_given_amount = $sale->given_amount;
+                $order->hidden_change_amount = $sale->change_amount;
+            }
+            $data['edit_order'] = $order;
+            $data['edit_payments'] = $this->getEditPayments($sale, $order);
+        }
         $this->load->view('sale/POS/main_screen', $data);
+    }
+
+    private function decodePosPayments($value) {
+        // Normal POS orders encode the list twice; split bills encode it once.
+        for ($i = 0; $i < 2 && is_string($value); $i++) {
+            $value = json_decode($value);
+        }
+        return is_array($value) ? $value : null;
+    }
+
+    private function getEditPayments($sale, $order) {
+        $rows = $this->Common_model->getAllByCustomId($sale->id, 'sale_id', 'tbl_sale_payments', 'asc');
+        if ($rows) {
+            return $rows;
+        }
+        if (!empty($order->is_multi_currency) && !empty($order->multi_currency_amount)) {
+            return array(array('currency_type' => 1, 'multi_currency' => $order->multi_currency,
+                'multi_currency_rate' => $order->multi_currency_rate, 'amount' => $order->multi_currency_amount));
+        }
+        $payments = $this->decodePosPayments($order->payment_object ?? null);
+        if ($payments) {
+            return $payments;
+        }
+        if ($sale->paid_amount > 0 && $sale->payment_method_id > 0) {
+            return array(array('payment_id' => $sale->payment_method_id,
+                'payment_name' => getPaymentName($sale->payment_method_id), 'amount' => $sale->paid_amount));
+        }
+        return array();
     }
      /**
      * get Tables Details
@@ -2198,16 +2248,57 @@ class Sale extends Cl_Controller {
     }
     public function push_online(){
         $sale_id_offline = $this->input->post('sales_id');
-        $order_details = json_decode(($this->input->post('orders')));
-        $sale_no = $order_details->sale_no;
-        $sale_id = '';
-        $check_existing = getSaleDetailsBySaleNo($sale_no);
- 
-        if(isset($check_existing) && $check_existing){
-            $sale_id = $check_existing->id;
+        $edit_id = $this->input->post('edit_sale_id');
+        $order_json = $this->input->post('orders');
+        $order_details = json_decode($order_json);
+        if ($edit_id !== null && $this->session->userdata('is_self_order') === 'Yes') {
+            $this->output->set_status_header(403);
+            return;
         }
+        if (empty($order_details->sale_no) || ($edit_id === null && $sale_id_offline === '')) {
+            $this->output->set_status_header(400);
+            return;
+        }
+        $sale_no = $order_details->sale_no;
+        $payment_details = $this->decodePosPayments($order_details->payment_object ?? null);
+        $company_id = $this->session->userdata('company_id');
+        $outlet_id = $this->session->userdata('outlet_id');
+        $this->db->trans_begin();
+        $tables_to_write = $order_details->orders_table ?? array();
+        if ($edit_id !== null) {
+            $existing = $this->db->query("SELECT * FROM tbl_sales WHERE id = ? AND company_id = ?
+                AND outlet_id = ? AND del_status = 'Live' FOR UPDATE", array((int)$edit_id, $company_id, $outlet_id))->row();
+            if (!$existing || $existing->sale_no !== $sale_no || !$this->validEditedPayments($order_details, $payment_details)) {
+                $this->db->trans_rollback();
+                $this->output->set_status_header(409);
+                return;
+            }
+            $original = json_decode($existing->self_order_content ?? '');
+            $order_details->id = $existing->id;
+            $order_details->sale_date = $order_details->open_invoice_date_hidden = $existing->sale_date;
+            $order_details->date_time = $original->date_time ?? $existing->date_time;
+            $order_details->order_time = $original->order_time ?? $existing->order_time;
+            $order_details->paid_date_time = $original->paid_date_time ?? $existing->paid_date_time;
+            $order_details->random_code = $existing->random_code;
+            $order_details->counter_id = $existing->counter_id;
+            $order_details->counter_name = $original->counter_name ?? $order_details->counter_name;
+            $order_details->user_id = $existing->user_id;
+            $order_details->user_name = $original->user_name ?? $order_details->user_name;
+            $order_details->is_staff_meal = $existing->is_staff_meal;
+            $order_json = json_encode($order_details);
+            $original_payment = $this->db->order_by('id')->get_where('tbl_sale_payments',
+                array('sale_id' => $existing->id, 'del_status' => 'Live'), 1)->row();
+            if (($original->orders_table ?? array()) == $tables_to_write) {
+                $tables_to_write = array();
+            } else {
+                $this->db->delete('tbl_orders_table', array('sale_id' => $existing->id, 'sale_no' => $sale_no));
+            }
+        } else {
+            $existing = getSaleDetailsBySaleNo($sale_no);
+        }
+        $sale_id = $existing->id ?? 0;
         $data = array();
-        $data['self_order_content'] = $this->input->post('orders');
+        $data['self_order_content'] = $order_json;
         $data['customer_id'] = trim_checker($order_details->customer_id);
         $data['counter_id'] = trim_checker($order_details->counter_id);
         $data['delivery_partner_id'] = trim_checker($order_details->delivery_partner_id);
@@ -2256,7 +2347,17 @@ class Sale extends Cl_Controller {
         $data['vat'] = $total_tax;
         $data['sale_vat_objects'] = json_encode($order_details->sale_vat_objects);
         $data['order_type'] = trim_checker($order_details->order_type);
-        $this->db->trans_begin();
+        if ($edit_id !== null) {
+            // Keep the original sale and register timestamps even when another cashier edits it later.
+            $data['date_time'] = $existing->date_time;
+            $data['order_time'] = $existing->order_time;
+            $data['paid_date_time'] = $existing->paid_date_time;
+            $data['user_id'] = $existing->user_id;
+            $data['is_staff_meal'] = $existing->is_staff_meal;
+        }
+        $payment_date = $original_payment->date_time ?? $data['date_time'];
+        $payment_counter = $edit_id !== null ? ($original_payment->counter_id ?? $existing->counter_id) : $this->session->userdata('counter_id');
+        $payment_user = $edit_id !== null ? ($original_payment->user_id ?? $existing->user_id) : $this->session->userdata('user_id');
         if($sale_id>0){
             $data['modified'] = 'Yes';
             $this->db->where('id', $sale_id);
@@ -2277,7 +2378,7 @@ class Sale extends Cl_Controller {
             $this->db->where('id', $sales_id);
             $this->db->update('tbl_sales', $sale_no_update_array);
         }
-        foreach($order_details->orders_table as $single_order_table){
+        foreach($tables_to_write as $single_order_table){
             $order_table_info = array();
             $order_table_info['persons'] = $single_order_table->persons;
             $order_table_info['booking_time'] = date('Y-m-d H:i:s');
@@ -2450,12 +2551,6 @@ class Sale extends Cl_Controller {
         }
         //put payment details
         if(isset($order_details->payment_object)){
-            if(isset($order_details->split_sale_id) && $order_details->split_sale_id){
-                $payment_details = json_decode(($order_details->payment_object));
-            }else{
-                $payment_details = json_decode(json_decode($order_details->payment_object));
-            }
-
             $currency_type = trim_checker($order_details->is_multi_currency);
             $multi_currency = trim_checker($order_details->multi_currency);
             $multi_currency_rate = trim_checker($order_details->multi_currency_rate);
@@ -2468,10 +2563,10 @@ class Sale extends Cl_Controller {
                 $data['multi_currency'] = $multi_currency;
                 $data['multi_currency_rate'] = $multi_currency_rate;
                 $data['currency_type'] = $currency_type;
-                $data['date_time'] = date('Y-m-d H:i:s',strtotime($order_details->date_time));
+                $data['date_time'] = $payment_date;
                 $data['sale_id'] = $sales_id;
-                $data['counter_id'] = $this->session->userdata('counter_id');
-                $data['user_id'] = $this->session->userdata('user_id');
+                $data['counter_id'] = $payment_counter;
+                $data['user_id'] = $payment_user;
                 $data['outlet_id'] = $this->session->userdata('outlet_id');
                 $this->Common_model->insertInformation($data, "tbl_sale_payments");
             }else{
@@ -2486,10 +2581,10 @@ class Sale extends Cl_Controller {
                         $this->db->update('tbl_sales_details', $previous_id_update_array);
                     }
                     $data['amount'] = $value->amount;
-                    $data['date_time'] = date('Y-m-d H:i:s',strtotime($order_details->date_time));
+                    $data['date_time'] = $payment_date;
                     $data['sale_id'] = $sales_id;
-                    $data['counter_id'] = $this->session->userdata('counter_id');
-                    $data['user_id'] = $this->session->userdata('user_id');
+                    $data['counter_id'] = $payment_counter;
+                    $data['user_id'] = $payment_user;
                     $data['outlet_id'] = $this->session->userdata('outlet_id');
                     $this->Common_model->insertInformation($data, "tbl_sale_payments");
                 }
@@ -2497,9 +2592,8 @@ class Sale extends Cl_Controller {
         }
 
 
-        $this->db->trans_complete();
-        if ($this->db->trans_status() === FALSE) {
-            $this->db->trans_rollback();
+        if (!$this->db->trans_complete()) {
+            $this->output->set_status_header(500);
         } else {
             $send_sms_status = isset($order_details->send_sms_status) && $order_details->send_sms_status?$order_details->send_sms_status:'';
             if($send_sms_status==1){
@@ -2521,11 +2615,35 @@ We hope to see you again!";
                     $this->db->delete("tbl_kitchen_sales", array("id" => $select_kitchen_row->id));
                 }
             }
-            echo escape_output($sale_id_offline);
-            $this->db->trans_commit();
+            echo escape_output($edit_id !== null ? $sales_id : $sale_id_offline);
             //"Email bill" ticked on the POS: only queue it here, Email_invoice/process sends it
             $this->queueBillEmail($sales_id, $order_details);
         }
+    }
+
+    private function validEditedPayments($order, $payments) {
+        if (!is_array($payments) || !is_numeric($order->total_payable ?? null)
+            || !is_numeric($order->paid_amount ?? null) || !is_numeric($order->due_amount ?? null)
+            || $order->paid_amount < 0 || $order->due_amount < 0
+            || ($order->customer_id == 1 && $order->due_amount > 0)
+            || abs($order->total_payable - $order->paid_amount - $order->due_amount) > 0.00001) {
+            return false;
+        }
+        if ((int)($order->is_multi_currency ?? 0) === 1) {
+            return !$payments && !empty($order->multi_currency)
+                && is_numeric($order->multi_currency_rate ?? null) && $order->multi_currency_rate > 0
+                && is_numeric($order->multi_currency_amount ?? null) && $order->multi_currency_amount > 0
+                && $order->due_amount == 0;
+        }
+        $sum = 0;
+        foreach ($payments as $payment) {
+            if (empty($payment->payment_id) || !isset($payment->payment_name)
+                || !is_numeric($payment->amount ?? null) || $payment->amount < 0) {
+                return false;
+            }
+            $sum += $payment->amount;
+        }
+        return abs($sum - $order->paid_amount) < 0.00001;
     }
     /**
      * Queue the bill email asked for on the POS payment screen.

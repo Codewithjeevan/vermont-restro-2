@@ -1617,7 +1617,7 @@ foreach ($notifications as $single_notification){
 
                 <div class="item">
                                     <input type="hidden" id="open_invoice_date_hidden"
-                                        value="<?php echo date("Y-m-d") ?>">
+                                        value="<?php echo escape_output($sale_details->sale_date ?? date("Y-m-d")) ?>">
                                     <div><?php echo lang('total_item'); ?>: <span
                                             id="total_items_in_cart_with_quantity">0</span>
 
@@ -3316,11 +3316,14 @@ foreach ($notifications as $single_notification){
 
 
 
-    <div id="order_payment_modal" class="modal">
+    <div id="order_payment_modal" class="modal" data-overpaid="<?php echo escape_output(lang('ssr_issue_over_paid')); ?>">
         <!-- Modal content -->
         <div class="modal-content">
 
             <h1 id="modal_item_name"><?php echo lang('Finalize'); ?> <?php echo lang('sale'); ?>
+                <?php if (isset($sale_details)): ?>
+                    <small><?php echo escape_output($sale_details->sale_date); ?></small>
+                <?php endif; ?>
                 <a href="javascript:void(0)" class="alertCloseIcon">
                     <i class="fal fa-times"></i>
                 </a>
