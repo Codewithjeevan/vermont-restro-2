@@ -12,6 +12,8 @@
 > - D5: online only.
 > - D6: no UNIQUE key yet; the API guards with locks and idempotency.
 >
+> **Pending work, one file per task:** [`mobile_roadmap/00_INDEX.md`](mobile_roadmap/00_INDEX.md).
+>
 > **Still open:** D1 (hosting / remote MySQL) and D7 (app identity). Backend details: `vermont-resto-backend/README.md` and `docs/PARITY.md`.
 
 ---
