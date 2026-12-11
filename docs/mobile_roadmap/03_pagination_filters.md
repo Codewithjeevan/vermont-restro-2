@@ -48,3 +48,23 @@
 
 ## Done when
 No list endpoint returns unbounded rows. Every list screen scrolls in pages of 10 with filters. Tests cover paging and filters.
+
+## Status: done (2026-12-11)
+
+**Built**
+- **Backend:**
+  - `libs/common/src/pagination.ts`: keyset cursor, `limit` 1–50, default 10.
+  - Recent sales: cursor + `q` / `from` / `to` / `orderType` / `paymentId` / `waiterId` / `status` / `counter`. The old `?page=` still works.
+  - Running orders: cursor, `meta.total` + `q` / `orderType` / `waiterId` / `tableId` / `mine`.
+  - Customers: cursor by (name, id), walk-in first, `hasDue`.
+  - `test/e2e/paging.mjs` (`pnpm test:paging`, 7 checks).
+- **Mobile:**
+  - `PagedController`, `PagedList` / `PagedGrid` and `FilterBar`.
+  - Recent sales, running orders and the customer picker are paged and filtered.
+  - New Customers screen.
+  - Realtime events merge page 1 on top without resetting the scroll.
+
+**Verified**
+- `pnpm test:paging` 7/7: no row is skipped or repeated while new bills arrive; the filters narrow correctly; the limit bounds hold.
+- Flutter: 134 tests.
+- Emulator: recent sales payment filter, filter chips, customers list.

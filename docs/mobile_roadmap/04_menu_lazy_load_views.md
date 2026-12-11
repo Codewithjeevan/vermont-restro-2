@@ -46,3 +46,29 @@ Split the bundle:
 
 ## Done when
 The first menu paint shows only categories and 10 items. Scrolling and search load more. The three views work on phone and tablet. Cart totals stay identical to before (the e2e quote checks pass).
+
+## Status: done (2026-12-11)
+
+**Built**
+- **Backend:**
+  - `GET /catalog/categories` (with ETag), `/catalog/items` (paged, search ranked prefix-first), `/catalog/items/{id}` (a variation id resolves to its parent, with `selectedVariationId`), `/catalog/items/popular`.
+  - The outlet menu is cached 30 s per outlet.
+- **Mobile:**
+  - Popular / All / category chips, 10 items per page, server search across categories.
+  - The item sheet loads its detail on open, with an LRU cache of 50.
+  - Grid / List / Compact views, remembered per device. Compact adds an item with one tap.
+  - Images load lazily.
+  - Categories and page 1 are cached for offline / restart.
+  - The old bundle code is removed.
+
+**Verified**
+- `pnpm test:paging`: the paged menu equals the bundle in every category, with the same prices; detail and taxes match.
+- On the emulator:
+  - Popular → All → list → compact views
+  - infinite scroll past page 1
+  - the "kinza" search returning 7 results across categories
+  - quick-add → cart quote AED 6.00 → paid
+
+**Left**
+- Image disk cache: it needs a new package.
+- Translations of the new strings (ar / fr / es are English copies).

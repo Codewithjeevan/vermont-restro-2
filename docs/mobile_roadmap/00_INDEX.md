@@ -8,9 +8,9 @@ We take **one file at a time**: read it, build it, test it, mark it done here, c
 |---|---|---|---|---|
 | 01 | [Web ↔ mobile always in sync](01_sync_web_mobile.md) | backend, mobile, web | P0 | **done** 2026-12-11 |
 | 02 | [Data / type audit and ID consistency fixes](02_data_type_audit.md) | backend, web | P0 | **done** 2026-12-11 (web fixes proposed: [web_fixes.md](web_fixes.md)) |
-| 03 | [Pagination + filters standard (10 per page, infinite scroll)](03_pagination_filters.md) | backend, mobile | P0 | todo |
-| 04 | [Menu: lazy loading + list / grid / compact views](04_menu_lazy_load_views.md) | backend, mobile | P0 | todo |
-| 05 | [App shell: sidebar with user, outlet, counter](05_sidebar_app_shell.md) | mobile | P0 | todo |
+| 03 | [Pagination + filters standard (10 per page, infinite scroll)](03_pagination_filters.md) | backend, mobile | P0 | **done** 2026-12-11 |
+| 04 | [Menu: lazy loading + list / grid / compact views](04_menu_lazy_load_views.md) | backend, mobile | P0 | **done** 2026-12-11 |
+| 05 | [App shell: sidebar with user, outlet, counter](05_sidebar_app_shell.md) | mobile | P0 | **done** 2026-12-11 |
 | 06 | [Split bill, refund, edit a settled bill](06_split_refund_edit.md) | backend, mobile | P1 | todo |
 | 07 | [Promotions, combos, loyalty, multi-currency, partner prices](07_promotions_loyalty_currency.md) | backend, mobile | P1 | todo |
 | 08 | [Invoice (bill) thermal printing](08_invoice_printing.md) | backend, mobile | P1 | todo |

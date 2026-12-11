@@ -36,3 +36,20 @@
 
 ## Done when
 The sidebar is on every main screen with the user, outlet and counter details. The home screen shows only the POS launcher. Phone, tablet and RTL layouts are checked on the emulator.
+
+## Status: done (2026-12-11)
+
+**Built**
+- **Layout:**
+  - Phones: a drawer; the bottom bar is removed.
+  - Tablets: a permanent sidebar, collapsible to a rail and remembered.
+- **Header:** user, role badge, outlet + code (Switch when the user has several), counter + register status and who opened it, live dot.
+- **Sections:** POS, Sales, Register, Kitchen, Settings, Log out and version. Items are hidden by permission.
+- **RTL:** supported.
+- **Tests:** 12 widget tests.
+
+**Verified:** on the emulator, the drawer shows CASHIER / Cashier, the outlet "CALIFORNIA BURGER - L.L.C 000001", and "Counter 1 · Opened by Admin User at 10:39".
+
+**Left**
+- Golden tests.
+- The app version is a constant kept in step with `pubspec.yaml`.
