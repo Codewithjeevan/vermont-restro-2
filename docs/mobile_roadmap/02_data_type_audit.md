@@ -44,3 +44,31 @@
 
 ## Done when
 The audit script reports 0 on the dev copy after the full test run. `writers.ts` has no `as any`. The type helpers are tested.
+
+## Status: done (2026-12-11)
+
+**Built**
+- `vermont-resto-backend/scripts/audit-data.mjs` (`pnpm audit`, read-only, 14 checks, exits 1 on findings).
+- **Writers:**
+  - Deleting a kitchen copy (settle / cancel) now also deletes its kitchen-id table bookings, scoped by `sale_no`.
+  - The VAT sum is rounded (float noise).
+- **Types:**
+  - The `as any` casts are gone except one documented `ci3Row` escape hatch in `writers.ts`.
+  - The customer join casts the varchar `customer_id`.
+  - The register close update is typed.
+- **Data:** `Update/table_bookings_cleanup.sql` (backup + delete of orphan bookings). Run on the dev copy only.
+- **Web proposals:** [web_fixes.md](web_fixes.md) (W1–W6).
+
+**Found**
+
+| Database | Result |
+|---|---|
+| resto-demo (read-only) | 12/14 checks clean; 29 orphan table bookings; 13 bills carrying another order's table rows (W1) |
+| Dev copy, before the fix | Mobile tests had added 22 more orphans |
+| Dev copy, after the writer fix + cleanup | 14/14 clean, and still clean after every e2e suite |
+
+**Mobile app:** the ID types are consistent: `saleNo` (String) for orders, `saleId` (int) for bills (receipt, email). Nothing to fix.
+
+**Not done**
+- The `DECIMAL` money migration (W5): the owner decides.
+- The `UNIQUE (company_id, sale_no)` key (W2 / D6): needs a duplicate check on live first.
