@@ -48,7 +48,7 @@ The audit script reports 0 on the dev copy after the full test run. `writers.ts`
 ## Status: done (2026-12-11)
 
 **Built**
-- `vermont-resto-backend/scripts/audit-data.mjs` (`pnpm audit`, read-only, 14 checks, exits 1 on findings).
+- `vermont-resto-backend/scripts/audit-data.mjs` (`pnpm audit:data`, read-only, 14 checks at the time, 17 since task 12, exits 1 on findings).
 - **Writers:**
   - Deleting a kitchen copy (settle / cancel) now also deletes its kitchen-id table bookings, scoped by `sale_no`.
   - The VAT sum is rounded (float noise).

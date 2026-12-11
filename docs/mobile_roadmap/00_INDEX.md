@@ -17,8 +17,8 @@ We take **one file at a time**: read it, build it, test it, mark it done here, c
 | 09 | [Waiter mode + kitchen display](09_waiter_kitchen.md) | backend, mobile | P2 | todo |
 | 10 | [Offline mode](10_offline_mode.md) | backend, mobile | P2 | todo |
 | 11 | [Languages, RTL, PDF fonts](11_i18n_rtl_fonts.md) | mobile | P2 | todo |
-| 12 | [Security, monitoring, hardening](12_security_monitoring.md) | backend, mobile | P1 | todo |
-| 13 | [Hosting, go-live, app stores](13_go_live.md) | all | P0 (blocked on owner) | todo |
+| 12 | [Security, monitoring, hardening](12_security_monitoring.md) | backend, mobile | P1 | **done** 2026-12-11 (sign-off at go-live) |
+| 13 | [Hosting, go-live, app stores](13_go_live.md) | all | P0 (blocked on owner) | todo: waits until a server is bought (owner, 2026-12-11) |
 
 Order of work: 01 → 02 → 03 → 04 → 05. These are the ones the owner asked for, and they touch the same screens. Then 12 and 13 to go live, then 06, 07, 08, then the rest.
 
