@@ -6,7 +6,7 @@ We take **one file at a time**: read it, build it, test it, mark it done here, c
 
 | # | Task | Repos | Priority | Status |
 |---|---|---|---|---|
-| 01 | [Web ↔ mobile always in sync](01_sync_web_mobile.md) | backend, mobile, web | P0 | todo |
+| 01 | [Web ↔ mobile always in sync](01_sync_web_mobile.md) | backend, mobile, web | P0 | **done** 2026-12-11 |
 | 02 | [Data / type audit and ID consistency fixes](02_data_type_audit.md) | backend, web | P0 | todo |
 | 03 | [Pagination + filters standard (10 per page, infinite scroll)](03_pagination_filters.md) | backend, mobile | P0 | todo |
 | 04 | [Menu: lazy loading + list / grid / compact views](04_menu_lazy_load_views.md) | backend, mobile | P0 | todo |

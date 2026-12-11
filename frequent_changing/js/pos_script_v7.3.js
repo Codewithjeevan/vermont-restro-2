@@ -15524,10 +15524,17 @@
       for (let i = 1; i < 99999; i++) window.clearInterval(i);
     }
   
+    //bills settled on other terminals / the mobile app reach this terminal's Recent Sales
+    //without opening the modal; throttled because get_recent_sales returns up to 100 blobs
+    let recent_sales_background_sync_at = 0;
     function all_time_interval_operation() {
       setInterval(function () {
           if(checkInternetConnection()){
               new_notification_interval();
+              if (!document.hidden && (Date.now() - recent_sales_background_sync_at) > 30000) {
+                  recent_sales_background_sync_at = Date.now();
+                  syncRecentSalesFromServer();
+              }
           }
           syncRunningOrdersFromServer();
         refresh_orders_left();

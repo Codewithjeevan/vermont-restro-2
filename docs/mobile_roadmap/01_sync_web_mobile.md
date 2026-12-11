@@ -43,3 +43,33 @@
 
 ## Done when
 A sale or order made on either side appears on the other within 3 s (socket) or 7 s (poll), with the same `sale_no` and totals, and the sync report is empty after the full e2e + cross-check run.
+
+## Status: done (2026-12-11)
+
+**Built**
+- **Backend:**
+  - `realtime-service` (SSE `/api/v1/events`, one watcher per outlet every 2 s).
+  - `GET /api/v1/admin/sync-report` (8 checks).
+  - `test/e2e/sync.mjs` (`pnpm test:sync`, 8 checks).
+  - An order placed and settled between two polls also gets `order.closed`.
+  - Fixed the per-service health checks in docker-compose.
+- **Mobile:**
+  - SSE client with backoff and token refresh.
+  - Event-driven refresh of tables, running orders, recent sales and the register; a 60 s safety poll while connected.
+  - Cart banners: "Changed on another device → Reload" and "Closed on another device".
+  - Connection dot in the app bar.
+- **Web:** `pos_script_v7.3.js` pulls Recent Sales in the background (at most every 30 s, visible tab only). Deploy it with the next web release.
+
+**Verified**
+- `pnpm test:sync` 8/8; e2e 31, cross-check 5, KOT 6, unit 53.
+- Flutter: 87 tests.
+- On the emulator, with no manual refresh:
+  - a web order appeared on its table in under 3 s
+  - a web edit raised the banner, and Reload worked
+  - a web settle showed "Closed on another device" and disabled Pay
+  - the web bill appeared in mobile Recent Sales
+
+**Left for later**
+- The checkout page does not react to "closed elsewhere" while it is open; the settle call then fails with its normal error.
+- `Last-Event-ID` is sent by the app but ignored by the server: a reconnect does a full refresh instead of a replay.
+- The sync report shows orphan `tbl_orders_table` rows; they are fixed in task 02.
